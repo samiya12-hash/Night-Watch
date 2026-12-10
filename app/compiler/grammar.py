@@ -192,20 +192,27 @@ def parse_condition(s, ctx, depth=0):
         parts = _top_split(m.group(1), "and")
         if len(parts) != 2:
             raise Abstain("'both' needs exactly two parts")
+        if any(re.search(r"\s+or\s+", p, re.I) and not re.match(r"^either\b", p, re.I) for p in parts):
+            raise Abstain("'or' inside a both without 'either'")
         return {"all": [parse_condition(p, ctx, depth + 1) for p in parts]}
     m = re.match(r"^either\s+(.+)$", s, re.I)
     if m:
         parts = _top_split(m.group(1), "or")
         if len(parts) != 2:
             raise Abstain("'either' needs exactly two parts")
+        if any(re.search(r"\s+and\s+", p, re.I) and not re.match(r"^both\b", p, re.I) for p in parts):
+            raise Abstain("'and' inside an either without 'both'")
         return {"any": [parse_condition(p, ctx, depth + 1) for p in parts]}
     if ":" in re.sub(r"\b(?:of these|of the following|ignoring case)\s*:", " ", s, flags=re.I):
         raise Abstain("a colon outside a known group")
-    if re.search(r"\s+or\s+", s, re.I):
-        raise Abstain("bare 'or'")
     parts = _top_split(s, "and")
     if len(parts) > 1:
+        for p in parts:
+            if re.search(r"\s+or\s+", p, re.I) and not re.match(r"^(?:it is not the case that\s+)?either\b", p, re.I):
+                raise Abstain("bare 'or' next to 'and'")
         return {"all": [parse_condition(p, ctx, depth + 1) for p in parts]}
+    if re.search(r"\s+or\s+", s, re.I):
+        raise Abstain("bare 'or'")
     return leaf(s, ctx)
 
 

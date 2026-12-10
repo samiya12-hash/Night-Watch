@@ -42,7 +42,7 @@ def test_night0_texts_compile_exactly_with_no_llm():
 def test_no_wrong_answers_on_labelled_texts():
     counts = score()
     assert counts["WRONG"] == 0 and counts["REJECTED"] == 0
-    assert counts["CORRECT"] >= 42
+    assert counts["CORRECT"] >= 54
 
 
 @pytest.mark.parametrize("text", [
@@ -54,6 +54,10 @@ def test_no_wrong_answers_on_labelled_texts():
     "If the amount sent to a payee they have never paid before is 50000 Taka or more, decline it as an account "
     "takeover and don't check any further rules.",                                         # mixed leaf
     "Hold it for the analysts as mule activity if the customer is not elderly, and keep checking the rest.",
+    "Decline it as mule activity and don't check any further rules when either the amount is 10 or more or the "
+    "customer is elderly and the rail is RTGS.",                                            # mixed and/or
+    "Decline it as mule activity and don't check any further rules when the amount is 10 or more and the customer "
+    "is elderly or the rail is RTGS.",                                                      # bare A and B or C
     "If the merchant's country equals 5, hold it as card testing and keep checking the rest.",  # unnamed type
     "Approve it with no fraud reason and keep checking the rest when the number of transfers from this account in "
     "the 30 minutes before this one is 2 or more.",                                         # no such feature

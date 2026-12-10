@@ -135,3 +135,63 @@ DEV = [
      R({"all": [L("event.customer.last_active_days", "gte", 180), L("event.customer.account_age_days", "gte", 1000),
                 L("event.amount", "gte", 40000)]}, T("DECLINE", "DORMANT_REACTIVATION", True), True)),
 ]
+
+# Paraphrases: hidden nights say the same rules in other words (RL 1.7).
+DEV += [
+    ("para: SIM swap, outcome first",
+     "Hold it for the analysts as an account takeover and keep checking the rest whenever a SIM swap for this "
+     "customer happened 30 minutes ago or less.",
+     R(L("f.mins_since_sim_swap", "lte", 30), T("HOLD", "ACCOUNT_TAKEOVER"), False)),
+    ("para: once that matches",
+     "When the amount is at least 75000 Taka and the payee is one this customer has never paid before, decline it as "
+     "an account takeover. Once that matches, don't check any further rules.",
+     R({"all": [L("event.amount", "gte", 75000), L("counterparty.is_new", "eq", True)]},
+       T("DECLINE", "ACCOUNT_TAKEOVER"), True)),
+    ("para: then, freeze last",
+     "If either the memo contains any of these, ignoring case: \"invest\", \"bonus\" or the payee has been confirmed "
+     "as a fraudster, then decline it as a social engineering scam, freeze the account, and don't check any further "
+     "rules.",
+     R({"any": [L("event.memo", "contains_any", ["invest", "bonus"]), L("counterparty.confirmed_fraud", "eq", True)]},
+       T("DECLINE", "SOCIAL_ENGINEERING_SCAM", True), True)),
+    ("para: outgoing count 15, the same account",
+     "Hold it for the analysts as mule activity if the same account made 6 or more outgoing payments (transfers, "
+     "MFS cash-outs, card payments or bill payments) in the 15 minutes before this one, and keep checking the rest.",
+     R(L("f.out_count_15m", "gte", 6), T("HOLD", "MULE_ACTIVITY"), False)),
+    ("para: outgoing count 60",
+     "Decline it as mule activity and don't check any further rules when this account made 10 or more outgoing "
+     "payments (transfers, MFS cash-outs, card payments or bill payments) in the 60 minutes before this one.",
+     R(L("f.out_cnt_60m", "gte", 10), T("DECLINE", "MULE_ACTIVITY"), True)),
+    ("para: successful login minutes",
+     "Hold it for the analysts as an account takeover when the customer's latest successful login was 5 minutes ago "
+     "or less, and keep checking the rest.",
+     R(L("f.mins_since_login", "lte", 5), T("HOLD", "ACCOUNT_TAKEOVER"), False)),
+    ("para: failed login minutes",
+     "If the customer's latest failed login was 10 minutes ago or less, hold it for the analysts as an account "
+     "takeover and keep checking the rest.",
+     R(L("f.mins_since_fail", "lte", 10), T("HOLD", "ACCOUNT_TAKEOVER"), False)),
+    ("para: neq rail and not over either",
+     "Decline it as mule activity and don't check any further rules when the rail is something other than "
+     "\"INTERNAL\" and it is not the case that either the customer is a business customer or the amount is less than "
+     "1000 Taka.",
+     R({"all": [L("event.rail", "neq", "INTERNAL"),
+                {"not": {"any": [L("event.customer.segment", "eq", "BUSINESS"), L("event.amount", "lt", 1000)]}}]},
+       T("DECLINE", "MULE_ACTIVITY"), True)),
+    ("para: merchant category none of, online",
+     "Hold it for the analysts as card testing and keep checking the rest if the card was used online and the "
+     "merchant category is none of these: \"GROCERY\", \"PHARMACY\".",
+     R({"all": [L("event.entry_mode", "eq", "ONLINE"),
+                L("event.merchant.category", "not_in", ["GROCERY", "PHARMACY"])]}, T("HOLD", "CARD_TESTING"), False)),
+    ("para: new-payee sum 90",
+     "Decline it as an account takeover and don't check any further rules when the total of the transfers from this "
+     "account to payees this customer had never paid before in the 90 minutes before this one is more than 150000 "
+     "Taka.",
+     R(L("f.out_new_sum_90m", "gt", 150000), T("DECLINE", "ACCOUNT_TAKEOVER"), True)),
+    ("para: people on a device",
+     "Hold it for the analysts as mule activity and keep checking the rest when 3 or more different customers used "
+     "this device for logins or transfers in the 60 minutes before this one.",
+     R(L("f.dev_people_60m", "gte", 3), T("HOLD", "MULE_ACTIVITY"), False)),
+    ("para: customer sum of transfers and logins",
+     "If the sum of the amounts of this customer's transfers or logins in the 60 minutes before this one is 80000 "
+     "Taka or more, hold it for the analysts as an account takeover and keep checking the rest.",
+     R(L("f.cust_amt_60m", "gte", 80000), T("HOLD", "ACCOUNT_TAKEOVER"), False)),
+]
