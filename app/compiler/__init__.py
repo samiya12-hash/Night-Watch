@@ -1,8 +1,8 @@
 """Rule compiler (section 9): English rule text -> exact compiled rule.
 
 compile_ruleset(ruleset) returns {"default", "rules": [{id, priority, enabled, when, then, stop}]},
-or None (the caller answers 422) when some enabled rule has no structurally valid translation
-by COMPILE_DEADLINE_S.
+or None (the caller answers 422) when no enabled rule has a structurally valid translation
+by COMPILE_DEADLINE_S. Untranslated rules are left out (logged as ERROR) and never cached.
 
 Per enabled rule: cache hit on exact text, or share an identical text already in flight, or
 LLM -> deterministic outcome -> verifier -> one repair call if problems remain and time allows.
@@ -264,15 +264,19 @@ async def compile_ruleset(ruleset):
         tr = results.get(r["text"])
         if tr is None or not tr.usable:
             failed.append(r["id"])
+            log.error("compile: rule %s left out, no valid translation: %r", r["id"], r["text"])
             continue
         rules.append({"id": r["id"], "priority": r["priority"], "enabled": True, **tr.body})
         log.info("compiled %s (%s, %.2fs%s): %r -> %s", r["id"], tr.model, tr.seconds,
                  f", problems {tr.problems}" if tr.problems else "", r["text"], tr.body)
     version = ruleset.get("version")
-    if failed:
-        log.error("compile: ruleset %s FAILED after %.2fs: no valid translation for %s",
+    if enabled and not rules:
+        log.error("compile: ruleset %s FAILED after %.2fs: no enabled rule could be translated %s",
                   version, time.monotonic() - started, failed)
         return None
+    if failed:
+        # RL 1.8: a missing rule costs marks only through the decisions it touches; keep the rest.
+        log.error("compile: ruleset %s compiled WITHOUT %s (untranslated, left out)", version, failed)
     log.info("compile: ruleset %s ready in %.2fs (%d enabled rules)", version, time.monotonic() - started,
              len(rules))
     return {"default": ruleset["default"], "rules": rules}

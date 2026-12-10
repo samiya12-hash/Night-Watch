@@ -231,7 +231,7 @@ async def test_structurally_invalid_answer_gives_none_and_logs_why(monkeypatch, 
                                         "then": GOOD_A["then"], "stop": False}]}))
     with caplog.at_level(logging.INFO):
         assert await compiler.compile_ruleset(ruleset(TEXT_A)) is None
-    assert "no valid translation for ['R0']" in caplog.text and "whole number" in caplog.text
+    assert "rule R0 left out, no valid translation" in caplog.text and "whole number" in caplog.text
 
 
 async def test_fallback_on_429(monkeypatch):

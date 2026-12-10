@@ -122,3 +122,23 @@ async def test_night0_over_http_with_the_llm_disabled(monkeypatch):
         _, failures = await play(client, NIGHT0)
     app.main.nights.clear()
     assert failures == []
+
+
+BAD_TEXT = "the customer's risk score is high; hold it"
+
+
+async def test_one_untranslatable_rule_does_not_lose_the_ruleset(monkeypatch):
+    """LLM down: 2 rules from the grammar, 1 untranslatable -> compiled without it, not 422."""
+    monkeypatch.setattr(llm, "_call", FakeLLM({}, {"primary": "503", "fallback": "503"}))
+    monkeypatch.setenv("COMPILE_DEADLINE_S", "1.0")
+    out = await compiler.compile_ruleset(ruleset(NIGHT0_TEXTS[0], BAD_TEXT, NIGHT0_TEXTS[1]))
+    assert out is not None
+    assert [r["when"] for r in out["rules"]] == [TABLE[NIGHT0_TEXTS[0]]["when"], TABLE[NIGHT0_TEXTS[1]]["when"]]
+    assert BAD_TEXT not in compiler.CACHE
+
+
+async def test_all_untranslatable_is_still_none(monkeypatch):
+    monkeypatch.setattr(llm, "_call", FakeLLM({}, {"primary": "503", "fallback": "503"}))
+    monkeypatch.setenv("COMPILE_DEADLINE_S", "1.0")
+    assert await compiler.compile_ruleset(ruleset(BAD_TEXT, BAD_TEXT + ".")) is None
+    assert not compiler.CACHE
