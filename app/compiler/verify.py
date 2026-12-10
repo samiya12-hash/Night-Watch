@@ -108,7 +108,8 @@ _PHRASES = [
     (r"(-?\d+)\s*(?:taka\s+|minutes\s+|days\s+|times\s+)?or less\b", "lte"),
     (r"\bno more than\s+(?:the number\s+)?(-?\d+)", "lte"),
     (r"(?<!no )\bmore than\s+(?:the number\s+)?(-?\d+)", "gt"),
-    (r"\bless than\s+(?:the number\s+)?(-?\d+)", "lt"),
+    (r"\bno (?:less|fewer) than\s+(?:the number\s+)?(-?\d+)", "gte"),
+    (r"(?<!no )\b(?:less|fewer) than\s+(?:the number\s+)?(-?\d+)", "lt"),
 ]
 
 

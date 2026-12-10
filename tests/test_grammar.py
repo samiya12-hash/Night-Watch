@@ -142,3 +142,11 @@ async def test_all_untranslatable_is_still_none(monkeypatch):
     monkeypatch.setenv("COMPILE_DEADLINE_S", "1.0")
     assert await compiler.compile_ruleset(ruleset(BAD_TEXT, BAD_TEXT + ".")) is None
     assert not compiler.CACHE
+
+
+def test_no_less_than_is_gte():
+    text = "If the amount is no less than 25000 Taka, hold it as mule activity and keep checking the rest."
+    got = grammar.parse(text)
+    assert got["when"]["op"] == "gte" and verify(text, got) == ([], [])
+    wrong = {**got, "when": {**got["when"], "op": "lt"}}
+    assert verify(text, wrong)[1]

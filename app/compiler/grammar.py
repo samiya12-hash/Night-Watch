@@ -253,7 +253,8 @@ _NUMERIC = [
     (re.compile(rf"\bat least (?:the number )?{_NUM}", re.I), "gte"),
     (re.compile(rf"\bno more than (?:the number )?{_NUM}", re.I), "lte"),
     (re.compile(rf"(?<!no )\bmore than (?:the number )?{_NUM}", re.I), "gt"),
-    (re.compile(rf"\bless than (?:the number )?{_NUM}", re.I), "lt"),
+    (re.compile(rf"\bno (?:less|fewer) than (?:the number )?{_NUM}", re.I), "gte"),
+    (re.compile(rf"(?<!no )\b(?:less|fewer) than (?:the number )?{_NUM}", re.I), "lt"),
     (re.compile(rf"{_NUM}((?:\s+[A-Za-z'-]+){{0,3}}?)\s+⟦OM\d+⟧", re.I), "gte"),
     (re.compile(rf"{_NUM}((?:\s+[A-Za-z'-]+){{0,3}}?)\s+⟦OL\d+⟧", re.I), "lte"),
 ]
