@@ -133,8 +133,9 @@ _CONTINUATION = re.compile(r"^(?:(?:not )?counting this|including this|excluding
                           r"ignoring case)", re.I)
 
 
-def split_items(s):
-    """Comma / semicolon separated items, merging 'either A, or B' and 'both A, and B'."""
+def split_items(s, allow_or=False):
+    """Comma / semicolon separated items, merging 'either A, or B' and 'both A, and B'.
+    allow_or: inside 'any one of these:', where 'or' before the last item is the list's own."""
     raw = [p.strip() for p in re.split(r"\s*[,;]\s*", s) if p.strip()]
     out = []
     for p in raw:
@@ -146,6 +147,8 @@ def split_items(s):
             out[-1] += " " + p
         elif out and low.startswith("and ") and prev.startswith("both ") and " and " not in prev:
             out[-1] += " " + p
+        elif low.startswith("or ") and allow_or:
+            out.append(_strip_lead(p[3:]))
         elif low.startswith("or "):
             raise Abstain("bare 'or' between items")
         else:
@@ -170,9 +173,14 @@ def parse_condition(s, ctx, depth=0):
         return {"all": [parse_condition(i, ctx, depth + 1) for i in items]}
     m = _ANY_COLON.match(s)
     if m:
-        items = split_items(m.group(1))
-        items = [re.sub(r"^or\s+", "", i, flags=re.I) for i in items]
+        items = split_items(m.group(1), allow_or=True)
         return {"any": [parse_condition(i, ctx, depth + 1) for i in items]}
+    m = re.match(r"^it is not the case that\s+((?:all|any) (?:one )?of (?:these|the following).*)$", s, re.I)
+    if m:                                       # a not over a colon group: the group owns the commas
+        return {"not": parse_condition(m.group(1), ctx, depth + 1)}
+    items = split_items(s)
+    if len(items) > 1:                          # commas first: a not / both / either covers one item only
+        return {"all": [parse_condition(i, ctx, depth + 1) for i in items]}
     m = re.match(r"^it is not the case that\s+(.+)$", s, re.I)
     if m:
         inner = m.group(1)
@@ -193,9 +201,6 @@ def parse_condition(s, ctx, depth=0):
         return {"any": [parse_condition(p, ctx, depth + 1) for p in parts]}
     if ":" in re.sub(r"\b(?:of these|of the following|ignoring case)\s*:", " ", s, flags=re.I):
         raise Abstain("a colon outside a known group")
-    items = split_items(s)
-    if len(items) > 1:
-        return {"all": [parse_condition(i, ctx, depth + 1) for i in items]}
     if re.search(r"\s+or\s+", s, re.I):
         raise Abstain("bare 'or'")
     parts = _top_split(s, "and")
@@ -350,7 +355,44 @@ def leaf(phrase, ctx):
             op, value = "eq", True
         else:
             raise Abstain(f"no comparator in {phrase!r}")
+    check_types(fact, op, value, quote)
     return {"fact": fact, "op": op, "value": value, "quote": quote}
+
+
+_BOOL_FACTS = {"counterparty.is_new", "txn.geo_is_home", "counterparty.confirmed_fraud", "event.success"}
+_STRING_FACTS = {"event.memo", "event.merchant.country", "event.merchant.category", "event.biller_category",
+                 "event.customer.segment", "event.customer.age_band", "event.rail", "event.entry_mode",
+                 "event.counterparty.name", "event.counterparty.bank", "event.counterparty.first_seen",
+                 "event.source_country", "f.last_memo", "f.last_out_memo", "f.last_reset_method", "f.new_device"}
+
+
+def _kind(fact):
+    if fact in _BOOL_FACTS:
+        return bool
+    if fact in _STRING_FACTS:
+        return str
+    return int                                   # counts, sums, maxima, minutes, amounts, days, hour, balance
+
+
+def check_types(fact, op, value, quote):
+    """A leaf must read its fact with a fitting operator. A value of another type is kept only
+    when the text names its type ("the number 1", "the string "7000""), as RL 1.7 requires."""
+    if fact == "undefined" or op == "is_missing":
+        return
+    kind = _kind(fact)
+    if op in ("gt", "gte", "lt", "lte") and kind is not int:
+        raise Abstain(f"numeric comparison on {fact}")
+    if op == "contains_any" and kind is not str:
+        raise Abstain(f"contains_any on {fact}")
+    values = value if isinstance(value, list) else [value]
+    for v in values:
+        actual = bool if type(v) is bool else int if type(v) is int else str if type(v) is str else None
+        if op in ("gt", "gte", "lt", "lte") or actual is kind:
+            continue
+        low = quote.lower()
+        if actual is int and "the number" in low or actual is str and "the string" in low:
+            continue
+        raise Abstain(f"{fact} compared with an unnamed {actual.__name__ if actual else 'null'}")
 
 
 _IMPLICIT_TRUE = {"counterparty.is_new", "txn.geo_is_home", "counterparty.confirmed_fraud"}
