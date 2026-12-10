@@ -65,12 +65,31 @@ def _types_of(s):
     return tuple(found)
 
 
+_VERBS = [
+    (r"logged in", ("LOGIN",)),
+    (r"(?:sent|made) transfers?", ("TRANSFER",)),
+    (r"(?:made|took) (?:mfs )?cash-?outs?", ("MFS_CASHOUT",)),
+    (r"(?:made|used) card payments?", ("CARD_TXN",)),
+    (r"(?:made|paid) bill payments?|paid bills?", ("BILL_PAY",)),
+]
+_VERB_ALT = "|".join(v for v, _ in _VERBS)
+_VERB_LIST = re.compile(rf"\b(?:{_VERB_ALT})(?:(?:,\s*|\s+or\s+|,\s*or\s+)(?:{_VERB_ALT}))+\b", re.I)
+
+
+def _verb_types(s):
+    return tuple(t for v, ts in _VERBS if re.search(rf"\b{v}\b", s, re.I) for t in ts)
+
+
 def tokenize(text):
     tk = Tokens()
     s = text.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
     s = re.sub(r'"([^"]*)"', lambda m: tk.add("Q", m.group(0), m.group(1)), s)
     s = re.sub(r"\(([^()]*)\)", lambda m: tk.add("P", m.group(0), _types_of(m.group(1))), s)
     s = _TYPE_LIST.sub(lambda m: tk.add("T", m.group(0), _types_of(m.group(0))), s)
+    s = re.sub(r"\b((?:one|none) of(?: these)?:?\s*)(-?\d+(?:\s*,\s*(?:or |and )?-?\d+|\s+(?:or|and)\s+-?\d+)+)\b",
+               lambda m: m.group(1) + tk.add("L", m.group(2), [int(n) for n in re.findall(r"-?\d+", m.group(2))]),
+               s, flags=re.I)
+    s = _VERB_LIST.sub(lambda m: tk.add("T", m.group(0), _verb_types(m.group(0))), s)
     s = re.sub(r"\bmissing or null\b", lambda m: tk.add("MN", m.group(0)), s, flags=re.I)
     s = re.sub(r"\bor more\b", lambda m: tk.add("OM", m.group(0)), s, flags=re.I)
     s = re.sub(r"\bor less\b", lambda m: tk.add("OL", m.group(0)), s, flags=re.I)
@@ -129,8 +148,9 @@ def _top_split(s, word):
 
 
 _CONTINUATION = re.compile(r"^(?:(?:not )?counting this|including this|excluding this|this (?:one|transfer|payment|"
-                          r"event|cash-out) (?:included|excluded|too)|is\b|equals\b|which is\b|does not\b|"
-                          r"ignoring case)", re.I)
+                          r"event|cash-out) (?:included|excluded|too)|with this (?:one|transfer|payment|event|cash-out) "
+                          r"(?:included|counted)|is\b|equals\b|which is\b|does not\b|ignoring case|"
+                          r"adds? up to\b|amounts? to\b|comes? to\b)", re.I)
 
 
 def split_items(s, allow_or=False):
@@ -221,7 +241,8 @@ def parse_condition(s, ctx, depth=0):
 _WINDOW = re.compile(r"\b(?:in|during) the (?:last |past )?(\d+) minutes(?: (?:before|leading up to|prior to) "
                      r"(?:this|the current|it)(?: one| event| transfer| payment| transaction| cash-out)?)?", re.I)
 _INC_TRUE = re.compile(r"(?<!not )\b(?:counting|including) this (?:one|transfer|payment|event|cash-out)(?: too| as well)?"
-                       r"|\b(?:this|the current) (?:one|transfer|payment|event|cash-out) (?:included|too|counts too|also counts)",
+                       r"|\b(?:this|the current) (?:one|transfer|payment|event|cash-out) (?:included|too|counts too|also counts)"
+                       r"|\bwith (?:this|the current) (?:one|transfer|payment|event|cash-out) (?:included|counted)",
                        re.I)
 _INC_FALSE = re.compile(r"\bnot counting this (?:one|transfer|payment|event|cash-out)|\bexcluding this (?:one|transfer|"
                         r"payment|event|cash-out)|\b(?:this|the current) (?:one|transfer|payment|event|cash-out) "
@@ -419,7 +440,7 @@ def resolve(s, tk, window, inc, op, value, filters):
     history = (window is not None or inc is not None
                or _has(low, r"\b(?:number of|different|sum|total|largest|biggest|highest|minutes ago|minutes since|"
                             r"latest|previous|most recent|earlier|made|sent|used for|failed|times|sim|swap|"
-                            r"password|device change)\b")
+                            r"password|device change|changed|was reset)\b")
                or _has(low, r"\blast (?:earlier )?(?:transfer|cash-out|mfs|outgoing|password|device|log|card|bill)"))
     # built-in facts first: their wording is specific
     if _has(low, r"never paid") and not _has(low, r"\b(?:sum|total|days|date)\b"):
@@ -489,16 +510,17 @@ def feature(low, tokens_types, window, inc, op, value, filters):
         types.add("LOGIN")
     if _has(low, r"\bsim\b"):
         types.add("SIM_SWAP")
-    if _has(low, r"\bdevice change|\bchanged? (?:their |the )?device|\bmoved .* new device"):
+    if _has(low, r"\bdevice change|\bchanged? (?:their |the )?device|\bmoved .* new device|"
+                 r"\bdevice (?:was|were|has been) changed"):
         types.add("DEVICE_CHANGE")
-    if _has(low, r"\bpassword reset|\breset (?:their |the )?password"):
+    if _has(low, r"\bpassword reset|\breset (?:their |the )?password|\bpassword (?:was|has been) reset"):
         types.add("PASSWORD_RESET")
     if not types:
         raise Abstain("no event types")
 
     if _has(low, r"\bdifferent\b"):
         agg = "distinct"
-    elif _has(low, r"\b(?:sum|total|added up|altogether)\b"):
+    elif _has(low, r"\b(?:sum|total|adds? up|added up|altogether)\b"):
         agg = "sum"
     elif _has(low, r"\b(?:largest|biggest|highest|maximum)\b"):
         agg = "max"

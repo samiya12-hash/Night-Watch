@@ -42,7 +42,7 @@ def test_night0_texts_compile_exactly_with_no_llm():
 def test_no_wrong_answers_on_labelled_texts():
     counts = score()
     assert counts["WRONG"] == 0 and counts["REJECTED"] == 0
-    assert counts["CORRECT"] >= 54
+    assert counts["CORRECT"] >= 65
 
 
 @pytest.mark.parametrize("text", [

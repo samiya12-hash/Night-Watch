@@ -18,6 +18,7 @@ from app.compiler.prompt import EXAMPLES  # noqa: E402
 from app.compiler.verify import strip_quotes, verify  # noqa: E402
 from tools.eval_compiler import CASES, same  # noqa: E402
 from tools.grammar_texts import DEV  # noqa: E402
+from tools.grammar_texts_b import BATCH_B  # noqa: E402
 
 
 def labelled():
@@ -27,6 +28,8 @@ def labelled():
         yield f"eval: {name}", text, expected
     for name, text, expected in DEV:
         yield f"dev: {name}", text, expected
+    for name, text, expected in BATCH_B:
+        yield f"batch B: {name}", text, expected
 
 
 def score(verbose=False):
