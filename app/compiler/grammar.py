@@ -68,9 +68,9 @@ def _types_of(s):
 _VERBS = [
     (r"logged in", ("LOGIN",)),
     (r"(?:sent|made) transfers?", ("TRANSFER",)),
-    (r"(?:made|took) (?:mfs )?cash-?outs?", ("MFS_CASHOUT",)),
+    (r"(?:made|took) (?:mfs )?cash-?outs?|(?:taken|took|takes|take) cash out", ("MFS_CASHOUT",)),
     (r"(?:made|used) card payments?", ("CARD_TXN",)),
-    (r"(?:made|paid) bill payments?|paid bills?", ("BILL_PAY",)),
+    (r"(?:made|paid) bill payments?|paid\s+(?:(?:at least|at most|more than|fewer than|less than|\d+|or|more|fewer|⟦cmp⟧)\s+)*bills?", ("BILL_PAY",)),
 ]
 _VERB_ALT = "|".join(v for v, _ in _VERBS)
 _VERB_LIST = re.compile(rf"\b(?:{_VERB_ALT})(?:(?:,\s*|\s+or\s+|,\s*or\s+)(?:{_VERB_ALT}))+\b", re.I)
@@ -108,7 +108,7 @@ _PIECE = (r"(?:(?:approve|hold|decline)\s+it(?:\s+for\s+(?:the\s+)?analysts)?"
           r"|(?:don't|do not)\s+check\s+any\s+further\s+rules"
           r"|keep\s+checking\s+the\s+rest)")
 _RUN = re.compile(rf"{_PIECE}(?:\s*(?:,\s*)?(?:and\s+|then\s+)?{_PIECE})*", re.I)
-_FILLER = re.compile(r"\b(?:once|when|if)\s+(?:that|it|this)\s+matches\s*,?\s*", re.I)
+_FILLER = re.compile(r"\b(?:once|when|if)\s+(?:that|it|this)\s+matches\s*,?\s*|\s+after that(?=\s*[.;]|\s*$)", re.I)
 
 
 def split_outcome(s):
@@ -506,6 +506,7 @@ def feature(low, tokens_types, window, inc, op, value, filters):
     for pattern, ts in _TYPE_WORDS:
         if re.search(rf"\b{pattern}\b", low):
             types.update(ts)
+    types.update(_verb_types(low))
     if _has(low, r"\bfail(?:ed)? to log in\b|\blog(?:ged)? in\b|\blogins?\b"):
         types.add("LOGIN")
     if _has(low, r"\bsim\b"):
@@ -533,7 +534,7 @@ def feature(low, tokens_types, window, inc, op, value, filters):
 
     field = None
     if agg == "distinct":
-        for pattern, f in ((r"different agents?", "agent_id"), (r"different (?:sending |paying )?accounts|different "
+        for pattern, f in ((r"different (?:mfs )?agents?", "agent_id"), (r"different (?:sending |paying )?accounts|different "
                            r"(?:senders|payers)", "account_id"), (r"different (?:customers|people|users)", "customer.id"),
                            (r"different devices", "device_id")):
             if re.search(pattern, low):
