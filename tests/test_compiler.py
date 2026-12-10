@@ -72,6 +72,7 @@ def env(monkeypatch):
     monkeypatch.setenv("LLM_HEDGE_S", "2.5")
     monkeypatch.setenv("LLM_BATCH", "1")
     monkeypatch.setenv("COMPILE_DEADLINE_S", "6.5")
+    monkeypatch.setenv("COMPILER_ORDER", "llm_only")     # these tests are about the LLM path
     compiler.CACHE.clear()
     compiler.INFLIGHT.clear()
     yield

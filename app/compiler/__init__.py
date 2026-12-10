@@ -8,6 +8,13 @@ Per enabled rule: cache hit on exact text, or share an identical text already in
 LLM -> deterministic outcome -> verifier -> one repair call if problems remain and time allows.
 The candidate with the fewest problems wins. Only clean translations are cached.
 LLM_BATCH=1 sends all uncached rules of a ruleset in one call; LLM_BATCH=0 one call per rule.
+
+COMPILER_ORDER chooses how the offline grammar (grammar.py) is used:
+  llm_first (default)  the LLM; the grammar only for a text the LLM gave no usable translation
+  grammar_first        the grammar; the LLM only for a text the grammar abstains on
+  grammar_only         never call the LLM
+  llm_only             never use the grammar
+A grammar answer is accepted only when the verifier finds no problem at all.
 """
 import asyncio
 import logging
@@ -15,7 +22,7 @@ import os
 import time
 from dataclasses import dataclass, field
 
-from . import llm, prompt
+from . import grammar, llm, prompt
 from .outcome import parse_outcome
 from .verify import strip_quotes, verify
 
@@ -177,6 +184,34 @@ async def _run(jobs, deadline):
                 job.done.set_result(best)
 
 
+ORDERS = ("llm_first", "grammar_first", "grammar_only", "llm_only")
+
+
+def _order():
+    order = os.environ.get("COMPILER_ORDER", "llm_first")
+    if order not in ORDERS:
+        log.error("compile: unknown COMPILER_ORDER %r; using llm_first", order)
+        return "llm_first"
+    return order
+
+
+def from_grammar(text):
+    """The offline grammar's translation if it is complete and verifies cleanly, else None."""
+    started = time.monotonic()
+    try:
+        answer = grammar.parse(text)
+    except Exception:                                  # a grammar bug must never break a compile
+        log.exception("compile: grammar crashed on %r", _short(text))
+        return None
+    if answer is None:
+        return None
+    tr = translate(text, answer, "grammar", started)
+    if not tr.usable or tr.problems:
+        log.warning("compile: grammar answer for %r rejected: %s", _short(text), tr.fatal + tr.problems)
+        return None
+    return tr
+
+
 def _deadline_s():
     return float(os.environ.get("COMPILE_DEADLINE_S", "6.5"))
 
@@ -185,11 +220,19 @@ async def translate_texts(texts, deadline=None):
     """Compiles distinct texts. Returns {text: Translation or None}. Used by compile_ruleset and tools."""
     loop = asyncio.get_running_loop()
     deadline = deadline if deadline is not None else loop.time() + _deadline_s()
+    order = _order()
     found, waits, new = {}, {}, []
     for text in dict.fromkeys(texts):
         if text in CACHE:
             found[text] = CACHE[text]
             continue
+        if order in ("grammar_first", "grammar_only"):
+            tr = from_grammar(text)
+            if tr is not None or order == "grammar_only":
+                found[text] = tr
+                if tr is not None:
+                    CACHE[text] = tr
+                continue
         job = INFLIGHT.get(text)
         if job is None:
             job = INFLIGHT[text] = Job(text, time.monotonic(), loop.create_future())
@@ -203,6 +246,11 @@ async def translate_texts(texts, deadline=None):
         await asyncio.wait([j.done for j in waits.values()], timeout=max(0.0, deadline - loop.time()))
     for text, job in waits.items():
         found[text] = job.best
+        if job.best is None and order == "llm_first":
+            tr = from_grammar(text)
+            if tr is not None:
+                log.info("compile: LLM gave nothing for %r; using the grammar", _short(text))
+                CACHE[text] = found[text] = tr
     return found
 
 
