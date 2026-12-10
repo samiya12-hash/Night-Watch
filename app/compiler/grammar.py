@@ -444,7 +444,8 @@ def resolve(s, tk, window, inc, op, value, filters):
                             r"password|device change|changed|was reset)\b")
                or _has(low, r"\blast (?:earlier )?(?:transfer|cash-out|mfs|outgoing|password|device|log|card|bill)"))
     # built-in facts first: their wording is specific
-    if _has(low, r"never paid") and not _has(low, r"\b(?:sum|total|days|date)\b"):
+    if (_has(low, r"never paid|\b(?:payee|recipient|beneficiary|counterparty) is new\b")
+            and not _has(low, r"\b(?:sum|total|days|date)\b")):
         return _only(window, inc, "counterparty.is_new")
     if _has(low, r"first paid") and _has(low, r"\bdays?\b"):
         return _only(window, inc, "counterparty.first_seen_days")
