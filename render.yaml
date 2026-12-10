@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: night-watch
+    runtime: python
+    region: singapore            # cannot be changed after creation
+    plan: 0.5c-512mb             # smallest paid plan; see 12.2 before choosing "free"
+    numInstances: 1              # state is in memory: never more than one
+    buildCommand: uv sync --frozen --no-dev
+    startCommand: uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-keep-alive 75
+    healthCheckPath: /health
+    autoDeployTrigger: commit    # set to "off" at the freeze
+    envVars:
+      - key: LLM_API_KEY
+        sync: false              # Render asks for it when the Blueprint is created
+      - key: LLM_MODEL
+        value: claude-haiku-5-5
+      - key: COMPILE_DEADLINE_S
+        value: "6.5"
